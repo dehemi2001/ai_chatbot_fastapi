@@ -805,10 +805,11 @@ body {
 .composer-left-tools {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
-.think-toggle {
+.tool-toggle {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -824,15 +825,54 @@ body {
     transition: all 0.15s ease;
 }
 
-.think-toggle:hover {
+.tool-toggle:hover {
     color: var(--text-primary);
     border-color: var(--accent);
 }
 
-.think-toggle.active {
+.tool-toggle.active {
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
+}
+
+.sources-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.source-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 240px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 0.73rem;
+    text-decoration: none;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.source-chip:hover {
+    border-color: var(--accent);
+    color: var(--text-primary);
+}
+
+.source-index {
+    color: var(--accent);
+    font-weight: 700;
+    font-family: "JetBrains Mono", monospace;
+}
+
+.source-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .streaming-status {

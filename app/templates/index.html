@@ -140,24 +140,24 @@
                     </div>
                     <h2 class="welcome-heading">What can I help you build or learn today?</h2>
                     <p class="welcome-sub">
-                        Powered by FastAPI &amp; <code>llama.cpp</code> running locally on CPU with live token streaming and optional <strong>Deep Think</strong> reasoning.
+                        Powered by FastAPI &amp; <code>llama.cpp</code> on local CPU with live <strong>Web Search</strong>, <strong>Deep Think</strong> reasoning, and exact math verification.
                     </p>
                     <div class="starter-grid">
-                        <button class="starter-card" data-prompt="Explain the difference between async and sync endpoints in FastAPI with a short Python example.">
-                            <div class="starter-title">FastAPI Async vs Sync</div>
-                            <div class="starter-desc">Clear comparison with a quick code snippet</div>
+                        <button class="starter-card" data-prompt="What is FastAPI and why is it popular for modern Python APIs?" data-web="true">
+                            <div class="starter-title">Live Web Search Grounding</div>
+                            <div class="starter-desc">Search the web &amp; Wikipedia with zero API keys</div>
                         </button>
                         <button class="starter-card" data-prompt="Write a clean Python function for binary search and explain its time complexity.">
                             <div class="starter-title">Python Binary Search</div>
                             <div class="starter-desc">Clean implementation + Big-O breakdown</div>
                         </button>
-                        <button class="starter-card" data-prompt="Give me 5 practical Linux command-line tips for managing a lightweight Ubuntu VPS.">
-                            <div class="starter-title">Ubuntu VPS Tips</div>
-                            <div class="starter-desc">Useful CLI tricks for low-RAM servers</div>
+                        <button class="starter-card" data-prompt="Calculate 4783 * 921 + sqrt(144) and show the result clearly.">
+                            <div class="starter-title">Exact Math Verification</div>
+                            <div class="starter-desc">Instant verified calculation built into the backend</div>
                         </button>
-                        <button class="starter-card" data-prompt="A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much does the ball cost? Explain step by step.">
-                            <div class="starter-title">Test Reasoning (Try Deep Think!)</div>
-                            <div class="starter-desc">Classic logic puzzle to test local reasoning</div>
+                        <button class="starter-card" data-prompt="A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much does the ball cost? Explain step by step." data-think="true">
+                            <div class="starter-title">Deep Think Logic Puzzle</div>
+                            <div class="starter-desc">Step-by-step chain-of-thought reasoning locally</div>
                         </button>
                     </div>
                 </div>
@@ -180,8 +180,22 @@
                         <div class="composer-left-tools">
                             <button
                                 type="button"
+                                id="webSearchToggleBtn"
+                                class="tool-toggle hidden"
+                                aria-pressed="false"
+                                title="Ground answers with free live Web & Wikipedia search (zero API keys)"
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="10"/>
+                                    <line x1="2" y1="12" x2="22" y2="12"/>
+                                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                                </svg>
+                                <span>Web Search</span>
+                            </button>
+                            <button
+                                type="button"
                                 id="thinkToggleBtn"
-                                class="think-toggle hidden"
+                                class="tool-toggle hidden"
                                 aria-pressed="false"
                                 title="Enable step-by-step chain-of-thought reasoning (slower, smarter on logic & coding)"
                             >

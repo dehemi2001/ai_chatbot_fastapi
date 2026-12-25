@@ -11,7 +11,8 @@ Running an LLM smoothly inside **1 GB RAM and 1 OCPU** requires minimizing every
 | Component | Design Choice | Approx. RAM |
 |---|---|---|
 | **Web & API Layer** | 100% stateless FastAPI (`fastapi[standard]`) + async `httpx` (no database, no cookies) | ~40–50 MB |
-| **Inference Engine** | Prebuilt native C++ `llama-server` (`--jinja`, zero Python GIL overhead, zero C++ compile) | ~500–560 MB (Qwen 3 0.6B Q4_K_M) |
+| **Inference Engine** | Prebuilt native C++ `llama-server` (`--jinja`, zero Python GIL overhead, zero C++ compile) | ~550–610 MB (Qwen 3 0.6B Q5_K_M) |
+| **Grounding & Tools** | Optional live **Web Search** (`ddgs` + Wikipedia API, zero API keys) + built-in exact **Math Evaluator** | ~0 MB extra RAM |
 | **KV-Cache Optimization** | Quantized KV cache (`--cache-type-k q8_0 --cache-type-v q8_0`), `--ctx-size 2048`, `--parallel 1` | Cuts KV RAM by ~50% |
 | **Chat History** | Stored privately in each visitor's browser `localStorage` (with Export `.md` & Clear All) | **0 MB on server** |
 | **Concurrency Guard** | `asyncio.Semaphore(1)` generation queue + per-IP sliding-window rate limiter | Prevents CPU thrashing & OOM |
@@ -21,7 +22,9 @@ Running an LLM smoothly inside **1 GB RAM and 1 OCPU** requires minimizing every
 
 | Preset (`LLAMA_MODEL_PRESET`) | Model | File Size | Est. RAM | Deep Think | Best For |
 |---|---|---|---|---|---|
-| `qwen3-0.6b` *(default)* | **Qwen 3 0.6B** (`Q4_K_M`) | ~397 MB | ~550 MB | Yes | **Smartest & smallest** — dual Fast / Deep Think modes |
+| `qwen3-0.6b-q5` *(default)* | **Qwen 3 0.6B** (`Q5_K_M`) | ~444 MB | ~600 MB | Yes | **Best overall for 1 GB RAM** — sharper precision + Fast & Deep Think |
+| `qwen3-0.6b-q6` | **Qwen 3 0.6B** (`Q6_K`) | ~495 MB | ~660 MB | Yes | Maximum near-lossless precision inside 1 GB RAM (with 2 GB swap) |
+| `qwen3-0.6b` | Qwen 3 0.6B (`Q4_K_M`) | ~397 MB | ~550 MB | Yes | Faster & lighter Q4 variant with Fast & Deep Think |
 | `qwen2.5-0.5b` | Qwen 2.5 0.5B Instruct (`Q4_K_M`) | ~469 MB | ~600 MB | No | Classic lightweight instruct model |
 | `smollm2-360m` | SmolLM2 360M Instruct (`Q4_K_M`) | ~271 MB | ~420 MB | No | Faster token/sec & extra RAM headroom |
 | `smollm2-135m` | SmolLM2 135M Instruct (`Q4_K_M`) | ~105 MB | ~220 MB | No | Ultra-lightweight & maximum speed |
@@ -31,6 +34,8 @@ Running an LLM smoothly inside **1 GB RAM and 1 OCPU** requires minimizing every
 ## Key Features
 
 - **100% Self-Hosted & Private**: No OpenAI/Gemini/Anthropic API keys, no usage limits, and zero visitor chat data stored on your server.
+- **Free Live Web Search + Sources**: Toggle **Web Search** in the composer to fetch live web + Wikipedia snippets (zero API keys) and render clickable source citation chips right above the answer.
+- **Built-In Exact Math Verification**: Arithmetic and scientific calculations are computed safely in Python AST (<1 ms, 0 MB RAM) and injected as verified context so the small local LLM never misses arithmetic.
 - **Fast Mode + Deep Think Mode**: Toggle Qwen 3's chain-of-thought reasoning right from the composer bar — reasoning streams into a collapsible *Thought Process* panel above the final answer.
 - **ChatGPT-Style Web UI**: Served directly by FastAPI (zero Node.js build step), with dark/light themes, browser `localStorage` history, Markdown rendering, syntax-highlighted code blocks with 1-click Copy, **Export `.md`**, **Stop Generation**, **Regenerate**, and live `tok/s` telemetry.
 - **Assistant Modes (Personas)**: Switch between *General Assistant*, *Code Helper*, *Study Tutor*, and *Creative Writer*.
@@ -58,13 +63,13 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 2. Download `llama-server` & Qwen 3 0.6B GGUF (no compiler needed!)
+### 2. Download `llama-server` & Qwen 3 0.6B Q5_K_M GGUF (no compiler needed!)
 
 ```bash
-python scripts/setup_runtime.py --model qwen3-0.6b
+python scripts/setup_runtime.py --model qwen3-0.6b-q5
 ```
 
-*(Want even faster responses? Pass `--model smollm2-360m` and set `LLAMA_MODEL_PRESET=smollm2-360m` in `.env`.)*
+*(Want max precision? Pass `--model qwen3-0.6b-q6`. Want lighter/faster? Pass `--model qwen3-0.6b` or `--model smollm2-360m` and update `LLAMA_MODEL_PRESET` in `.env`.)*
 
 ### 3. Configure environment & run FastAPI
 
@@ -107,8 +112,8 @@ source venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# Downloads prebuilt Ubuntu x64 llama-server + Qwen3-0.6B Q4_K_M GGUF (397 MB)
-python scripts/setup_runtime.py --model qwen3-0.6b
+# Downloads prebuilt Ubuntu x64 llama-server + Qwen3-0.6B Q5_K_M GGUF (444 MB)
+python scripts/setup_runtime.py --model qwen3-0.6b-q5
 ```
 
 ### 3. Create production `.env`
@@ -122,7 +127,8 @@ Set these production values in `.env`:
 ```env
 APP_ENV=production
 AUTO_START_LLAMA_SERVER=false
-LLAMA_MODEL_PRESET=qwen3-0.6b
+LLAMA_MODEL_PRESET=qwen3-0.6b-q5
+ENABLE_WEB_SEARCH=true
 ```
 
 ### 4. Install systemd services (separate `llama-server` + FastAPI)

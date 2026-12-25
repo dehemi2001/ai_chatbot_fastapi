@@ -4,6 +4,7 @@
     const STORAGE_KEY = "localai_conversations_v1";
     const THEME_KEY = "localai_theme";
     const THINK_KEY = "localai_thinking_mode";
+    const WEB_KEY = "localai_web_search_mode";
     const MAX_STORED_CONVS = 40;
 
     const state = {
@@ -14,6 +15,8 @@
         activePersona: "assistant",
         thinkingEnabled: false,
         supportsThinking: false,
+        webSearchEnabled: false,
+        supportsWebSearch: false,
         isStreaming: false,
         abortController: null,
         maxChars: 1500,
@@ -43,6 +46,7 @@
         messagesList: document.getElementById("messagesList"),
         chatForm: document.getElementById("chatForm"),
         messageInput: document.getElementById("messageInput"),
+        webSearchToggleBtn: document.getElementById("webSearchToggleBtn"),
         thinkToggleBtn: document.getElementById("thinkToggleBtn"),
         charCounter: document.getElementById("charCounter"),
         sendBtn: document.getElementById("sendBtn"),
@@ -222,10 +226,14 @@
         applyTheme(localStorage.getItem(THEME_KEY) || "dark");
     }
 
-    function syncThinkingUI() {
+    function syncToolTogglesUI() {
         el.thinkToggleBtn.classList.toggle("hidden", !state.supportsThinking);
         el.thinkToggleBtn.classList.toggle("active", state.thinkingEnabled);
         el.thinkToggleBtn.setAttribute("aria-pressed", String(state.thinkingEnabled));
+
+        el.webSearchToggleBtn.classList.toggle("hidden", !state.supportsWebSearch);
+        el.webSearchToggleBtn.classList.toggle("active", state.webSearchEnabled);
+        el.webSearchToggleBtn.setAttribute("aria-pressed", String(state.webSearchEnabled));
     }
 
     /* ==================== Sidebar ==================== */
@@ -264,10 +272,12 @@
             state.maxHistoryMessages = cfg.max_history_messages || 12;
             state.supportsThinking = Boolean(cfg.supports_thinking);
             state.thinkingEnabled = state.supportsThinking && localStorage.getItem(THINK_KEY) === "true";
+            state.supportsWebSearch = Boolean(cfg.web_search_enabled);
+            state.webSearchEnabled = state.supportsWebSearch && localStorage.getItem(WEB_KEY) === "true";
 
             el.messageInput.maxLength = state.maxChars;
             updateCharCounter();
-            syncThinkingUI();
+            syncToolTogglesUI();
 
             el.personaSelect.innerHTML = "";
             cfg.personas.forEach((p) => {
@@ -479,6 +489,7 @@
             const isLastAssistant = msg.role === "assistant" && idx === messages.length - 1;
             appendMessageRow(msg.role, msg.content, {
                 thinking: msg.thinking || "",
+                sources: msg.sources || [],
                 tokensPerSec: msg.tokensPerSec,
                 durationSec: msg.durationSec,
                 showRegenerate: isLastAssistant,
@@ -507,6 +518,13 @@
         if (role === "user") {
             bubble.textContent = content;
         } else {
+            const sourcesDiv = document.createElement("div");
+            sourcesDiv.className = "sources-row hidden";
+            if (opts.sources && opts.sources.length) {
+                renderSourcesRow(sourcesDiv, opts.sources);
+            }
+            bubble.appendChild(sourcesDiv);
+
             const thinkDetails = document.createElement("details");
             thinkDetails.className = "thinking-box hidden";
             const thinkSummary = document.createElement("summary");
@@ -544,6 +562,28 @@
         el.messagesList.appendChild(row);
         scrollToBottom(true);
         return row;
+    }
+
+    function renderSourcesRow(container, sources) {
+        container.innerHTML = "";
+        if (!sources || !sources.length) {
+            container.classList.add("hidden");
+            return;
+        }
+        sources.forEach((src, idx) => {
+            const hasUrl = typeof src.url === "string" && /^https?:\/\//i.test(src.url);
+            const chip = document.createElement(hasUrl ? "a" : "span");
+            chip.className = "source-chip";
+            if (hasUrl) {
+                chip.href = src.url;
+                chip.target = "_blank";
+                chip.rel = "noopener noreferrer";
+            }
+            chip.title = `${src.title}\n${src.snippet || ""}`;
+            chip.innerHTML = `<span class="source-index">[${idx + 1}]</span><span class="source-label">${escapeHtml(src.domain || src.title)}</span>`;
+            container.appendChild(chip);
+        });
+        container.classList.remove("hidden");
     }
 
     function populateAssistantMeta(metaDiv, rawContent, opts = {}) {
@@ -595,10 +635,12 @@
         el.sendBtn.classList.toggle("hidden", streaming);
         el.personaSelect.disabled = streaming;
         el.thinkToggleBtn.disabled = streaming;
+        el.webSearchToggleBtn.disabled = streaming;
         updateSendDisabled();
     }
 
     async function streamAssistantResponse(conv, assistantRow) {
+        const sourcesDiv = assistantRow.querySelector(".sources-row");
         const thinkDetails = assistantRow.querySelector(".thinking-box");
         const thinkSummary = thinkDetails.querySelector("summary");
         const thinkBody = thinkDetails.querySelector(".thinking-content");
@@ -611,6 +653,7 @@
 
         let fullThinking = "";
         let fullText = "";
+        let collectedSources = [];
         let lastRenderAt = 0;
 
         const payloadMessages = conv.messages
@@ -625,6 +668,7 @@
                     messages: payloadMessages,
                     persona: conv.persona || state.activePersona,
                     thinking: state.thinkingEnabled && state.supportsThinking,
+                    web_search: state.webSearchEnabled && state.supportsWebSearch,
                 }),
                 signal: controller.signal,
             });
@@ -675,6 +719,10 @@
                         if (statusMsgEl && payload.message) {
                             statusMsgEl.textContent = payload.message;
                         }
+                    } else if (eventName === "sources" && Array.isArray(payload.sources)) {
+                        collectedSources = payload.sources;
+                        renderSourcesRow(sourcesDiv, collectedSources);
+                        scrollToBottom(false);
                     } else if (eventName === "thinking" && payload.content) {
                         fullThinking += payload.content;
                         thinkDetails.classList.remove("hidden");
@@ -723,6 +771,7 @@
                     role: "assistant",
                     content: fullText.trim(),
                     thinking: fullThinking.trim() || undefined,
+                    sources: collectedSources.length ? collectedSources : undefined,
                     tokensPerSec: doneStats.tokens_per_sec || null,
                     durationSec: doneStats.duration_sec || null,
                 });
@@ -859,11 +908,19 @@
         applyTheme(current === "dark" ? "light" : "dark");
     });
 
+    el.webSearchToggleBtn.addEventListener("click", () => {
+        if (!state.supportsWebSearch || state.isStreaming) return;
+        state.webSearchEnabled = !state.webSearchEnabled;
+        localStorage.setItem(WEB_KEY, String(state.webSearchEnabled));
+        syncToolTogglesUI();
+        showToast(state.webSearchEnabled ? "Web Search enabled (live web + Wikipedia grounding)" : "Web Search off (offline local model)");
+    });
+
     el.thinkToggleBtn.addEventListener("click", () => {
         if (!state.supportsThinking || state.isStreaming) return;
         state.thinkingEnabled = !state.thinkingEnabled;
         localStorage.setItem(THINK_KEY, String(state.thinkingEnabled));
-        syncThinkingUI();
+        syncToolTogglesUI();
         showToast(state.thinkingEnabled ? "Deep Think enabled (step-by-step reasoning)" : "Fast Mode enabled");
     });
 
@@ -905,6 +962,16 @@
 
     document.querySelectorAll(".starter-card").forEach((card) => {
         card.addEventListener("click", () => {
+            if (card.dataset.web === "true" && state.supportsWebSearch) {
+                state.webSearchEnabled = true;
+                localStorage.setItem(WEB_KEY, "true");
+                syncToolTogglesUI();
+            }
+            if (card.dataset.think === "true" && state.supportsThinking) {
+                state.thinkingEnabled = true;
+                localStorage.setItem(THINK_KEY, "true");
+                syncToolTogglesUI();
+            }
             const prompt = card.dataset.prompt;
             if (prompt) sendMessage(prompt);
         });

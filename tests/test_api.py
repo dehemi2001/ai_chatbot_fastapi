@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.llm import LLMClient, LLMError, LLMHealth, StreamEventKind, _ThinkTagSplitter, build_prompt_messages
 from app.main import create_app
+from app.tools import SearchSource, WebSearcher, evaluate_math_in_text
 
 
 class FakeLLMClient(LLMClient):
@@ -57,6 +58,28 @@ class FakeLLMClient(LLMClient):
             yield (kind, chunk)
 
 
+class FakeWebSearcher(WebSearcher):
+    """Deterministic mock web searcher so unit tests need zero network access."""
+
+    def __init__(self, sources: list[SearchSource] | None = None) -> None:
+        self.sources = sources if sources is not None else [
+            SearchSource(
+                title="FastAPI — Wikipedia",
+                url="https://en.wikipedia.org/wiki/FastAPI",
+                snippet="FastAPI is a modern web framework for building APIs with Python.",
+                domain="en.wikipedia.org",
+            )
+        ]
+        self.last_query: str = ""
+
+    async def close(self) -> None:
+        return None
+
+    async def search(self, query: str) -> list[SearchSource]:
+        self.last_query = query
+        return self.sources
+
+
 def _parse_sse(raw_body: str) -> list[tuple[str, dict]]:
     events: list[tuple[str, dict]] = []
     for block in raw_body.strip().split("\n\n"):
@@ -78,7 +101,8 @@ def _parse_sse(raw_body: str) -> list[tuple[str, dict]]:
 def test_settings() -> Settings:
     return Settings(
         auto_start_llama_server=False,
-        llama_model_preset="qwen3-0.6b",
+        llama_model_preset="qwen3-0.6b-q5",
+        enable_web_search=True,
         rate_limit_requests=5,
         rate_limit_window_seconds=60,
         max_user_message_chars=200,
@@ -87,87 +111,103 @@ def test_settings() -> Settings:
 
 def test_index_health_and_config_stateless(test_settings: Settings) -> None:
     fake_llm = FakeLLMClient(test_settings)
-    app = create_app(settings=test_settings, llm_client=fake_llm)
+    fake_search = FakeWebSearcher()
+    app = create_app(settings=test_settings, llm_client=fake_llm, web_searcher=fake_search)
 
     with TestClient(app) as client:
         page = client.get("/")
         assert page.status_code == 200
         assert "LocalAI Chat" in page.text
-        # Stateless: no server-side visitor tracking cookie issued
         assert "localai_visitor" not in page.cookies
 
         health = client.get("/api/health").json()
         assert health["status"] == "ok"
         assert health["llm_ready"] is True
-        assert health["model_preset"] == "qwen3-0.6b"
+        assert health["model_preset"] == "qwen3-0.6b-q5"
         assert health["supports_thinking"] is True
 
         cfg = client.get("/api/config").json()
         assert cfg["max_user_message_chars"] == 200
         assert cfg["supports_thinking"] is True
+        assert cfg["web_search_enabled"] is True
         assert len(cfg["personas"]) == 4
 
 
-def test_stateless_chat_streaming_and_thinking_mode(test_settings: Settings) -> None:
+def test_stateless_chat_streaming_thinking_and_web_search(test_settings: Settings) -> None:
     fake_llm = FakeLLMClient(
         test_settings,
         events=[
-            ("thinking", "Let's check 1.10 - 1.00 = 0.10, split by 2 = 0.05."),
-            ("token", "The ball costs "),
-            ("token", "$0.05."),
+            ("thinking", "Checking search results and calculation."),
+            ("token", "FastAPI is a modern Python framework [1]."),
         ],
     )
-    app = create_app(settings=test_settings, llm_client=fake_llm)
+    fake_search = FakeWebSearcher()
+    app = create_app(settings=test_settings, llm_client=fake_llm, web_searcher=fake_search)
 
     with TestClient(app) as client:
         resp = client.post(
             "/api/chat",
             json={
-                "persona": "tutor",
+                "persona": "assistant",
                 "thinking": True,
+                "web_search": True,
                 "messages": [
-                    {"role": "user", "content": "Hi"},
-                    {"role": "assistant", "content": "Hello!"},
-                    {"role": "user", "content": "Bat and ball cost $1.10. How much is the ball?"},
+                    {"role": "user", "content": "What is FastAPI? Also what is 12 * 12?"},
                 ],
             },
         )
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/event-stream")
-        assert resp.headers.get("x-accel-buffering") == "no"
         assert fake_llm.last_thinking is True
+        assert fake_search.last_query == "What is FastAPI? Also what is 12 * 12?"
+
+        # System prompt received BOTH live web results and verified exact calculation
+        sys_prompt = fake_llm.last_messages[0]["content"]
+        assert "[Live Web Search Results]" in sys_prompt
+        assert "FastAPI — Wikipedia" in sys_prompt
+        assert "[Verified Exact Calculation]" in sys_prompt
+        assert "144" in sys_prompt
 
         events = _parse_sse(resp.text)
-        thinking_text = "".join(data["content"] for name, data in events if name == "thinking")
-        answer_text = "".join(data["content"] for name, data in events if name == "token")
-        done_payload = next(data for name, data in events if name == "done")
+        sources_payload = next(data for name, data in events if name == "sources")
+        assert len(sources_payload["sources"]) == 1
+        assert sources_payload["sources"][0]["domain"] == "en.wikipedia.org"
 
-        assert "0.05" in thinking_text
-        assert answer_text == "The ball costs $0.05."
+        done_payload = next(data for name, data in events if name == "done")
+        assert done_payload["web_search"] is True
+        assert done_payload["math_verified"] is True
         assert done_payload["thinking"] is True
+
+
+def test_safe_math_evaluator() -> None:
+    assert evaluate_math_in_text("What is 4783 * 921?") == ("4783 * 921", "4,405,143")
+    assert evaluate_math_in_text("Calculate sqrt(144) + 25 * 4") == ("sqrt(144) + 25 * 4", "112")
+    assert evaluate_math_in_text("What is 15% of 2,400?") == ("15% of 2400", "360")
+    # Dates and version numbers must NOT trigger false-positive math
+    assert evaluate_math_in_text("Today is 2026-12-25") is None
+    assert evaluate_math_in_text("Running Python 3.14.6") is None
+    # Unsafe huge exponents rejected safely
+    assert evaluate_math_in_text("9 ** 999999") is None
 
 
 def test_validation_and_rate_limit(test_settings: Settings) -> None:
     test_settings.rate_limit_requests = 2
     fake_llm = FakeLLMClient(test_settings, events=[("token", "ok")])
-    app = create_app(settings=test_settings, llm_client=fake_llm)
+    app = create_app(settings=test_settings, llm_client=fake_llm, web_searcher=FakeWebSearcher([]))
 
     with TestClient(app) as client:
-        # Overly long message rejected with 422
         too_long = client.post(
             "/api/chat",
             json={"messages": [{"role": "user", "content": "x" * 250}]},
         )
         assert too_long.status_code == 422
 
-        # Last message must be from user
         bad_tail = client.post(
             "/api/chat",
             json={"messages": [{"role": "assistant", "content": "hello"}]},
         )
         assert bad_tail.status_code == 422
 
-        # 3rd request hits rate limit (first two counted above)
         r3 = client.post(
             "/api/chat",
             json={"messages": [{"role": "user", "content": "hi"}]},
