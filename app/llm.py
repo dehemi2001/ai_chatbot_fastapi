@@ -37,13 +37,17 @@ def build_prompt_messages(
     max_history_messages: int,
     ctx_size: int,
     max_output_tokens: int,
+    extra_context: str = "",
 ) -> list[dict[str, str]]:
     """Construct a context-safe chat message list for a small local LLM."""
     persona = PERSONAS.get(persona_id, PERSONAS["assistant"])
     today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    system_content = f"{persona.system_prompt} Current date: {today_utc}."
+    if extra_context.strip():
+        system_content = f"{system_content}\n\n{extra_context.strip()}"
     system_msg = {
         "role": "system",
-        "content": f"{persona.system_prompt} Current date: {today_utc}.",
+        "content": system_content,
     }
 
     # Conservative character budget (~3 chars/token leaves plenty of headroom for code/punctuation)

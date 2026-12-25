@@ -1,12 +1,13 @@
 [project]
 name = "ai-chatbot-fastapi"
-version = "1.1.0"
-description = "100% self-hosted stateless local LLM chatbot built with FastAPI and llama.cpp, optimized for Oracle Cloud Free Tier (1 GB RAM, 1 OCPU)."
+version = "1.2.0"
+description = "100% self-hosted stateless local LLM chatbot with Web Search & Deep Think, built with FastAPI and llama.cpp for Oracle Cloud Free Tier (1 GB RAM, 1 OCPU)."
 requires-python = ">=3.11"
 dependencies = [
     "fastapi[standard]>=0.115.0",
     "pydantic-settings>=2.7.0",
     "httpx>=0.28.0",
+    "ddgs>=9.0.0",
 ]
 
 [project.optional-dependencies]
