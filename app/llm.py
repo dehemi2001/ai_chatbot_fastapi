@@ -5,8 +5,9 @@ import json
 import logging
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -14,6 +15,8 @@ import httpx
 from app.config import PERSONAS, Settings
 
 logger = logging.getLogger("localai.llm")
+
+StreamEventKind = Literal["thinking", "token"]
 
 
 class LLMError(Exception):
@@ -37,7 +40,11 @@ def build_prompt_messages(
 ) -> list[dict[str, str]]:
     """Construct a context-safe chat message list for a small local LLM."""
     persona = PERSONAS.get(persona_id, PERSONAS["assistant"])
-    system_msg = {"role": "system", "content": persona.system_prompt}
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    system_msg = {
+        "role": "system",
+        "content": f"{persona.system_prompt} Current date: {today_utc}.",
+    }
 
     # Conservative character budget (~3 chars/token leaves plenty of headroom for code/punctuation)
     available_prompt_tokens = max(400, ctx_size - max_output_tokens - 160)
@@ -54,7 +61,6 @@ def build_prompt_messages(
             continue
 
         msg_len = len(content) + 24
-        # Always include the latest user message even if it's near the budget
         if selected_reversed and (used_chars + msg_len > char_budget):
             break
 
@@ -63,6 +69,49 @@ def build_prompt_messages(
 
     selected_reversed.reverse()
     return [system_msg, *selected_reversed]
+
+
+class _ThinkTagSplitter:
+    """Fallback parser if raw <think>...</think> tags ever appear inside delta.content."""
+
+    OPEN_TAG = "<think>"
+    CLOSE_TAG = "</think>"
+
+    def __init__(self) -> None:
+        self._in_think = False
+        self._buf = ""
+
+    def feed(self, text: str) -> list[tuple[StreamEventKind, str]]:
+        self._buf += text
+        out: list[tuple[StreamEventKind, str]] = []
+
+        while self._buf:
+            tag = self.CLOSE_TAG if self._in_think else self.OPEN_TAG
+            idx = self._buf.find(tag)
+            if idx != -1:
+                before = self._buf[:idx]
+                if before:
+                    out.append(("thinking" if self._in_think else "token", before))
+                self._buf = self._buf[idx + len(tag) :]
+                self._in_think = not self._in_think
+                continue
+
+            # Keep a tiny tail in case a tag is split across chunk boundaries
+            keep = len(tag) - 1
+            if len(self._buf) > keep:
+                emit = self._buf[:-keep]
+                self._buf = self._buf[-keep:]
+                out.append(("thinking" if self._in_think else "token", emit))
+            break
+
+        return out
+
+    def flush(self) -> list[tuple[StreamEventKind, str]]:
+        if not self._buf:
+            return []
+        rem = self._buf
+        self._buf = ""
+        return [("thinking" if self._in_think else "token", rem)]
 
 
 class LlamaServerManager:
@@ -104,6 +153,7 @@ class LlamaServerManager:
             str(self.settings.llama_threads),
             "--parallel",
             str(self.settings.llama_parallel),
+            "--jinja",
             "--no-webui",
         ]
 
@@ -115,10 +165,12 @@ class LlamaServerManager:
 
     async def start_if_configured(self, client: LLMClient) -> None:
         if not self.settings.auto_start_llama_server:
-            logger.info("AUTO_START_LLAMA_SERVER=false; expecting external llama-server at %s", self.settings.llama_server_url)
+            logger.info(
+                "AUTO_START_LLAMA_SERVER=false; expecting external llama-server at %s",
+                self.settings.llama_server_url,
+            )
             return
 
-        # If an external llama-server is already up, reuse it.
         health = await client.check_health(check_local_files=False)
         if health.status in ("ok", "loading"):
             logger.info("Detected running llama-server at %s (status=%s)", self.settings.llama_server_url, health.status)
@@ -133,19 +185,19 @@ class LlamaServerManager:
             return
 
         cmd = self.build_command()
-        log_path: Path = self.settings.resolved_database_path.parent / "llama-server.log"
+        log_path: Path = self.settings.base_dir / "data" / "llama-server.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log_file = open(log_path, "ab")
 
         logger.info("Starting local llama-server: %s", " ".join(cmd))
         self._process = subprocess.Popen(
             cmd,
+            stdin=subprocess.DEVNULL,
             stdout=self._log_file,
             stderr=subprocess.STDOUT,
             cwd=str(self.settings.resolved_llama_bin.parent),
         )
 
-        # Wait briefly for readiness so quick models are warm immediately
         for _ in range(30):
             if self._process.poll() is not None:
                 logger.error("llama-server exited prematurely with code %s. Check %s", self._process.returncode, log_path)
@@ -226,7 +278,8 @@ class LLMClient:
         *,
         temperature: float,
         max_tokens: int,
-    ) -> AsyncIterator[str]:
+        thinking: bool = False,
+    ) -> AsyncIterator[tuple[StreamEventKind, str]]:
         payload: dict[str, Any] = {
             "model": self.settings.active_preset.id,
             "messages": messages,
@@ -236,6 +289,11 @@ class LLMClient:
             "repeat_penalty": self.settings.default_repeat_penalty,
             "max_tokens": max_tokens,
         }
+
+        if self.settings.active_preset.supports_thinking:
+            payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
+
+        splitter = _ThinkTagSplitter()
 
         try:
             async with self._http.stream(
@@ -251,9 +309,7 @@ class LLMClient:
 
                 async for raw_line in response.aiter_lines():
                     line = raw_line.strip()
-                    if not line or line.startswith(":"):
-                        continue
-                    if not line.startswith("data:"):
+                    if not line or line.startswith(":") or not line.startswith("data:"):
                         continue
 
                     data_str = line[5:].strip()
@@ -270,15 +326,26 @@ class LLMClient:
                         continue
 
                     delta = choices[0].get("delta") or {}
+
+                    reasoning = delta.get("reasoning_content")
+                    if reasoning:
+                        yield ("thinking", reasoning)
+
                     content = delta.get("content")
                     if content:
-                        yield content
+                        for kind, piece in splitter.feed(content):
+                            if piece:
+                                yield (kind, piece)
+
+                for kind, piece in splitter.flush():
+                    if piece:
+                        yield (kind, piece)
 
         except httpx.ConnectError as exc:
             raise LLMError(
                 "Local LLM server is offline. Run `python scripts/setup_runtime.py` or start `llama-server`."
             ) from exc
         except httpx.ReadTimeout as exc:
-            raise LLMError("Generation timed out on CPU. Try a shorter prompt or lower max tokens.") from exc
+            raise LLMError("Generation timed out on CPU. Try a shorter prompt or disable Deep Think.") from exc
         except httpx.HTTPError as exc:
             raise LLMError(f"Connection to local LLM failed: {exc}") from exc

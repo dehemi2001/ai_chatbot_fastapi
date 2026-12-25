@@ -17,10 +17,21 @@ class ModelPreset:
     hf_filename: str
     file_size_mb: int
     est_ram_mb: int
+    supports_thinking: bool
     description: str
 
 
 MODEL_PRESETS: dict[str, ModelPreset] = {
+    "qwen3-0.6b": ModelPreset(
+        id="qwen3-0.6b",
+        display_name="Qwen 3 0.6B (Q4_K_M)",
+        hf_repo="unsloth/Qwen3-0.6B-GGUF",
+        hf_filename="Qwen3-0.6B-Q4_K_M.gguf",
+        file_size_mb=397,
+        est_ram_mb=550,
+        supports_thinking=True,
+        description="Smartest sub-1B model for 1 GB RAM — dual Fast & Deep Think reasoning modes.",
+    ),
     "qwen2.5-0.5b": ModelPreset(
         id="qwen2.5-0.5b",
         display_name="Qwen 2.5 0.5B Instruct (Q4_K_M)",
@@ -28,7 +39,8 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         hf_filename="qwen2.5-0.5b-instruct-q4_k_m.gguf",
         file_size_mb=469,
         est_ram_mb=600,
-        description="Best balance of quality, coding & multilingual ability for 1 GB RAM.",
+        supports_thinking=False,
+        description="Solid general-purpose & multilingual instruct model.",
     ),
     "smollm2-360m": ModelPreset(
         id="smollm2-360m",
@@ -37,6 +49,7 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         hf_filename="SmolLM2-360M-Instruct-Q4_K_M.gguf",
         file_size_mb=271,
         est_ram_mb=420,
+        supports_thinking=False,
         description="Faster responses and extra RAM headroom on 1 GB / 1 OCPU instances.",
     ),
     "smollm2-135m": ModelPreset(
@@ -46,6 +59,7 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         hf_filename="SmolLM2-135M-Instruct-Q4_K_M.gguf",
         file_size_mb=105,
         est_ram_mb=220,
+        supports_thinking=False,
         description="Ultra-lightweight model for maximum speed and minimal memory footprint.",
     ),
 }
@@ -67,9 +81,9 @@ PERSONAS: dict[str, Persona] = {
         description="Helpful, clear, and concise everyday assistant.",
         temperature=0.6,
         system_prompt=(
-            "You are LocalAI, a helpful, concise, and honest AI assistant running locally on CPU. "
-            "Give clear, accurate answers. Use Markdown formatting when helpful. "
-            "If you are unsure about something, say so honestly instead of making things up."
+            "You are LocalAI, a helpful, concise, and accurate AI assistant running locally on CPU. "
+            "Give clear, direct answers using Markdown when helpful. "
+            "If you are not sure about a fact, say so honestly instead of guessing."
         ),
     ),
     "coder": Persona(
@@ -80,7 +94,7 @@ PERSONAS: dict[str, Persona] = {
         system_prompt=(
             "You are LocalAI Code Helper, a practical software engineering assistant. "
             "Provide clean, minimal, working code in fenced Markdown code blocks with language tags. "
-            "Keep explanations brief and directly actionable."
+            "Keep explanations concise and directly actionable."
         ),
     ),
     "tutor": Persona(
@@ -89,7 +103,7 @@ PERSONAS: dict[str, Persona] = {
         description="Explains concepts step-by-step in simple terms.",
         temperature=0.5,
         system_prompt=(
-            "You are LocalAI Study Tutor. Explain topics clearly step by step using simple language "
+            "You are LocalAI Study Tutor. Explain concepts clearly step by step using simple language "
             "and concrete examples. Keep paragraphs short and easy to follow."
         ),
     ),
@@ -117,14 +131,12 @@ class Settings(BaseSettings):
 
     app_name: str = "LocalAI Chat"
     app_env: str = "development"
-    database_path: str = "data/chatbot.db"
-    cookie_secure: bool = False
 
     # Local llama-server connection
     llama_server_url: str = "http://127.0.0.1:8081"
     auto_start_llama_server: bool = True
     llama_server_bin: str = "bin/llama/llama-server"
-    llama_model_preset: str = "qwen2.5-0.5b"
+    llama_model_preset: str = "qwen3-0.6b"
     llama_model_path: str = ""
 
     # Hardware tuning for Oracle Cloud Free Tier (1 GB RAM, 1 OCPU)
@@ -137,6 +149,7 @@ class Settings(BaseSettings):
     max_user_message_chars: int = 1500
     max_history_messages: int = 12
     max_output_tokens: int = 512
+    max_thinking_output_tokens: int = 1024
     default_temperature: float = 0.6
     default_top_p: float = 0.9
     default_repeat_penalty: float = 1.1
@@ -154,7 +167,7 @@ class Settings(BaseSettings):
 
     @property
     def active_preset(self) -> ModelPreset:
-        return MODEL_PRESETS.get(self.llama_model_preset, MODEL_PRESETS["qwen2.5-0.5b"])
+        return MODEL_PRESETS.get(self.llama_model_preset, MODEL_PRESETS["qwen3-0.6b"])
 
     @property
     def resolved_model_path(self) -> Path:
@@ -172,11 +185,6 @@ class Settings(BaseSettings):
             if exe_candidate.exists() or not candidate.exists():
                 return exe_candidate
         return candidate
-
-    @property
-    def resolved_database_path(self) -> Path:
-        path = Path(self.database_path)
-        return path if path.is_absolute() else self.base_dir / path
 
 
 @lru_cache
