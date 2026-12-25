@@ -61,11 +61,22 @@
             </div>
 
             <div class="sidebar-section conversations-section">
-                <div class="sidebar-label">Recent Chats</div>
+                <div class="sidebar-label-row">
+                    <span class="sidebar-label">Local Browser Chats</span>
+                    <button id="clearAllBtn" class="clear-all-btn hidden" type="button" title="Clear all saved chats from this browser">
+                        Clear all
+                    </button>
+                </div>
                 <ul id="conversationList" class="conversation-list" role="list"></ul>
             </div>
 
             <div class="sidebar-footer">
+                <div class="privacy-pill">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                    <span>Stored in browser only &middot; Zero server DB</span>
+                </div>
                 <div id="statusCard" class="status-card status-checking">
                     <div class="status-row">
                         <span class="status-dot" id="statusDot"></span>
@@ -92,6 +103,9 @@
                     <span id="activePersonaBadge" class="persona-badge">General Assistant</span>
                 </div>
                 <div class="topbar-right">
+                    <button id="exportChatBtn" class="topbar-btn hidden" type="button" title="Export current chat as Markdown">
+                        Export .md
+                    </button>
                     <a href="/docs" target="_blank" rel="noopener" class="topbar-link" title="FastAPI OpenAPI Documentation">
                         API Docs
                     </a>
@@ -122,11 +136,11 @@
                 <div id="welcomeState" class="welcome-state">
                     <div class="welcome-badge">
                         <span class="pulse-mini"></span>
-                        <span>Self-Hosted Local LLM · Zero External APIs</span>
+                        <span>Self-Hosted Local LLM &middot; Zero External APIs &middot; Zero Server Storage</span>
                     </div>
                     <h2 class="welcome-heading">What can I help you build or learn today?</h2>
                     <p class="welcome-sub">
-                        Powered by FastAPI &amp; <code>llama.cpp</code> running locally on CPU with live token streaming.
+                        Powered by FastAPI &amp; <code>llama.cpp</code> running locally on CPU with live token streaming and optional <strong>Deep Think</strong> reasoning.
                     </p>
                     <div class="starter-grid">
                         <button class="starter-card" data-prompt="Explain the difference between async and sync endpoints in FastAPI with a short Python example.">
@@ -141,9 +155,9 @@
                             <div class="starter-title">Ubuntu VPS Tips</div>
                             <div class="starter-desc">Useful CLI tricks for low-RAM servers</div>
                         </button>
-                        <button class="starter-card" data-prompt="How does quantization like Q4_K_M let an LLM run inside 1 GB of RAM? Explain simply.">
-                            <div class="starter-title">How LLM Quantization Works</div>
-                            <div class="starter-desc">Simple intuition behind 4-bit GGUF models</div>
+                        <button class="starter-card" data-prompt="A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much does the ball cost? Explain step by step.">
+                            <div class="starter-title">Test Reasoning (Try Deep Think!)</div>
+                            <div class="starter-desc">Classic logic puzzle to test local reasoning</div>
                         </button>
                     </div>
                 </div>
@@ -163,7 +177,22 @@
                         autocomplete="off"
                     ></textarea>
                     <div class="composer-bar">
-                        <span id="charCounter" class="char-counter">0 / 1500</span>
+                        <div class="composer-left-tools">
+                            <button
+                                type="button"
+                                id="thinkToggleBtn"
+                                class="think-toggle hidden"
+                                aria-pressed="false"
+                                title="Enable step-by-step chain-of-thought reasoning (slower, smarter on logic & coding)"
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/>
+                                    <path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/>
+                                </svg>
+                                <span>Deep Think</span>
+                            </button>
+                            <span id="charCounter" class="char-counter">0 / 1500</span>
+                        </div>
                         <div class="composer-controls">
                             <button type="button" id="stopBtn" class="stop-btn hidden" title="Stop generating">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -181,7 +210,7 @@
                     </div>
                 </form>
                 <p class="composer-hint">
-                    100% self-hosted on local CPU &mdash; no third-party API keys or cloud data sharing. Small models can make mistakes.
+                    100% self-hosted on local CPU &mdash; chats stay in your browser&rsquo;s <code>localStorage</code> and are never saved on the server.
                 </p>
             </footer>
         </main>

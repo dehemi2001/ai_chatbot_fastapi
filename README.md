@@ -1,37 +1,39 @@
-# LocalAI Chat — 100% Self-Hosted FastAPI AI Chatbot
+# LocalAI Chat — 100% Self-Hosted Stateless FastAPI AI Chatbot
 
-A modern, self-hosted conversational AI chatbot built with **FastAPI (`fastapi[standard]`)** and **llama.cpp (`llama-server`)**, engineered specifically to run reliably on an **Oracle Cloud Always Free AMD Instance (Ubuntu, 1 GB RAM, 1 OCPU)** with **zero external API keys, zero usage limits, and zero cloud AI costs**.
+A modern, 100% self-hosted conversational AI chatbot built with **FastAPI (`fastapi[standard]`)** and **llama.cpp (`llama-server`)**, engineered specifically for an **Oracle Cloud Always Free AMD Instance (Ubuntu, 1 GB RAM, 1 OCPU)** with **zero external API keys, zero server-side visitor storage, and optional Deep Think reasoning**.
 
 ---
 
 ## Why This Architecture?
 
-Running an LLM inside **1 GB RAM and 1 OCPU** requires careful engineering:
+Running an LLM smoothly inside **1 GB RAM and 1 OCPU** requires minimizing every megabyte of overhead:
 
 | Component | Design Choice | Approx. RAM |
 |---|---|---|
-| **Web & API Layer** | FastAPI (`fastapi[standard]`) + async `httpx` + `aiosqlite` (WAL) | ~45–60 MB |
-| **Inference Engine** | Prebuilt native C++ `llama-server` (zero Python GIL overhead, zero C++ build step) | ~450–560 MB (Qwen 2.5 0.5B Q4_K_M) |
-| **KV-Cache Optimization** | Quantized KV cache (`--cache-type-k q8_0 --cache-type-v q8_0`), `--ctx-size 2048`, `--parallel 1` | Saves ~50% KV RAM |
+| **Web & API Layer** | 100% stateless FastAPI (`fastapi[standard]`) + async `httpx` (no database, no cookies) | ~40–50 MB |
+| **Inference Engine** | Prebuilt native C++ `llama-server` (`--jinja`, zero Python GIL overhead, zero C++ compile) | ~500–560 MB (Qwen 3 0.6B Q4_K_M) |
+| **KV-Cache Optimization** | Quantized KV cache (`--cache-type-k q8_0 --cache-type-v q8_0`), `--ctx-size 2048`, `--parallel 1` | Cuts KV RAM by ~50% |
+| **Chat History** | Stored privately in each visitor's browser `localStorage` (with Export `.md` & Clear All) | **0 MB on server** |
 | **Concurrency Guard** | `asyncio.Semaphore(1)` generation queue + per-IP sliding-window rate limiter | Prevents CPU thrashing & OOM |
-| **Streaming UX** | Real-time Server-Sent Events (SSE) + instant abort on **Stop** | Feels fast even at 8–15 tok/s |
+| **Streaming UX** | Real-time Server-Sent Events (SSE) + instant abort on **Stop** | Snappy even on 1 OCPU |
 
 ### Supported Tiny GGUF Models
 
-| Preset (`LLAMA_MODEL_PRESET`) | Model | File Size | Est. RAM | Best For |
-|---|---|---|---|---|
-| `qwen2.5-0.5b` *(default)* | Qwen 2.5 0.5B Instruct (`Q4_K_M`) | ~469 MB | ~600 MB | Best reasoning, coding & multilingual quality on 1 GB RAM |
-| `smollm2-360m` | SmolLM2 360M Instruct (`Q4_K_M`) | ~271 MB | ~420 MB | Faster token/sec & extra RAM headroom |
-| `smollm2-135m` | SmolLM2 135M Instruct (`Q4_K_M`) | ~105 MB | ~220 MB | Ultra-lightweight & maximum speed |
+| Preset (`LLAMA_MODEL_PRESET`) | Model | File Size | Est. RAM | Deep Think | Best For |
+|---|---|---|---|---|---|
+| `qwen3-0.6b` *(default)* | **Qwen 3 0.6B** (`Q4_K_M`) | ~397 MB | ~550 MB | Yes | **Smartest & smallest** — dual Fast / Deep Think modes |
+| `qwen2.5-0.5b` | Qwen 2.5 0.5B Instruct (`Q4_K_M`) | ~469 MB | ~600 MB | No | Classic lightweight instruct model |
+| `smollm2-360m` | SmolLM2 360M Instruct (`Q4_K_M`) | ~271 MB | ~420 MB | No | Faster token/sec & extra RAM headroom |
+| `smollm2-135m` | SmolLM2 135M Instruct (`Q4_K_M`) | ~105 MB | ~220 MB | No | Ultra-lightweight & maximum speed |
 
 ---
 
 ## Key Features
 
-- **100% Self-Hosted**: No OpenAI/Gemini/Anthropic API keys, no rate quotas, no third-party data sharing.
-- **ChatGPT-Style Web UI**: Served directly by FastAPI (no Node.js build step), featuring dark/light themes, Markdown rendering, syntax-highlighted code blocks with 1-click Copy, Stop Generation, Regenerate, and live `tok/s` telemetry.
+- **100% Self-Hosted & Private**: No OpenAI/Gemini/Anthropic API keys, no usage limits, and zero visitor chat data stored on your server.
+- **Fast Mode + Deep Think Mode**: Toggle Qwen 3's chain-of-thought reasoning right from the composer bar — reasoning streams into a collapsible *Thought Process* panel above the final answer.
+- **ChatGPT-Style Web UI**: Served directly by FastAPI (zero Node.js build step), with dark/light themes, browser `localStorage` history, Markdown rendering, syntax-highlighted code blocks with 1-click Copy, **Export `.md`**, **Stop Generation**, **Regenerate**, and live `tok/s` telemetry.
 - **Assistant Modes (Personas)**: Switch between *General Assistant*, *Code Helper*, *Study Tutor*, and *Creative Writer*.
-- **Public Demo Ready**: Anonymous persistent sessions stored in SQLite via `HttpOnly` cookie, per-IP rate limiting, prompt length caps, and single-slot CPU queueing with live queue position feedback.
 - **OpenAPI / Swagger UI**: Interactive API docs automatically available at `/docs`.
 
 ---
@@ -43,6 +45,9 @@ Running an LLM inside **1 GB RAM and 1 OCPU** requires careful engineering:
 ```bash
 python -m venv .venv
 
+# Windows (Git Bash)
+source .venv/Scripts/activate
+
 # Windows (PowerShell)
 .\.venv\Scripts\Activate.ps1
 
@@ -53,13 +58,13 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 2. Download `llama-server` & GGUF model (no compiler needed!)
+### 2. Download `llama-server` & Qwen 3 0.6B GGUF (no compiler needed!)
 
 ```bash
-python scripts/setup_runtime.py --model qwen2.5-0.5b
+python scripts/setup_runtime.py --model qwen3-0.6b
 ```
 
-*(Prefer faster/lighter? Pass `--model smollm2-360m` and set `LLAMA_MODEL_PRESET=smollm2-360m` in `.env`.)*
+*(Want even faster responses? Pass `--model smollm2-360m` and set `LLAMA_MODEL_PRESET=smollm2-360m` in `.env`.)*
 
 ### 3. Configure environment & run FastAPI
 
@@ -102,8 +107,8 @@ source venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# Downloads prebuilt Ubuntu x64 llama-server + Qwen2.5-0.5B Q4_K_M GGUF
-python scripts/setup_runtime.py --model qwen2.5-0.5b
+# Downloads prebuilt Ubuntu x64 llama-server + Qwen3-0.6B Q4_K_M GGUF (397 MB)
+python scripts/setup_runtime.py --model qwen3-0.6b
 ```
 
 ### 3. Create production `.env`
@@ -116,9 +121,8 @@ nano .env
 Set these production values in `.env`:
 ```env
 APP_ENV=production
-COOKIE_SECURE=true
 AUTO_START_LLAMA_SERVER=false
-LLAMA_MODEL_PRESET=qwen2.5-0.5b
+LLAMA_MODEL_PRESET=qwen3-0.6b
 ```
 
 ### 4. Install systemd services (separate `llama-server` + FastAPI)

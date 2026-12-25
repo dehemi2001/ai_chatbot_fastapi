@@ -1,27 +1,37 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import AsyncIterator
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.llm import LLMClient, LLMError, LLMHealth, build_prompt_messages
+from app.llm import LLMClient, LLMError, LLMHealth, StreamEventKind, _ThinkTagSplitter, build_prompt_messages
 from app.main import create_app
 
 
 class FakeLLMClient(LLMClient):
     """Deterministic async mock LLM backend for fast unit/integration tests."""
 
-    def __init__(self, settings: Settings, chunks: list[str] | None = None, fail: bool = False) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        events: list[tuple[StreamEventKind, str]] | None = None,
+        fail: bool = False,
+    ) -> None:
         self.settings = settings
         self.manager = None
         self.base_url = settings.llama_server_url
-        self.chunks = chunks if chunks is not None else ["Hello", " from", " local", " CPU!"]
+        self.events = events if events is not None else [
+            ("token", "Hello"),
+            ("token", " from"),
+            ("token", " local"),
+            ("token", " CPU!"),
+        ]
         self.fail = fail
         self.last_messages: list[dict[str, str]] = []
+        self.last_thinking: bool = False
 
     async def close(self) -> None:
         return None
@@ -37,12 +47,14 @@ class FakeLLMClient(LLMClient):
         *,
         temperature: float,
         max_tokens: int,
-    ) -> AsyncIterator[str]:
+        thinking: bool = False,
+    ) -> AsyncIterator[tuple[StreamEventKind, str]]:
         self.last_messages = messages
+        self.last_thinking = thinking
         if self.fail:
             raise LLMError("Mock LLM offline")
-        for chunk in self.chunks:
-            yield chunk
+        for kind, chunk in self.events:
+            yield (kind, chunk)
 
 
 def _parse_sse(raw_body: str) -> list[tuple[str, dict]]:
@@ -63,17 +75,17 @@ def _parse_sse(raw_body: str) -> list[tuple[str, dict]]:
 
 
 @pytest.fixture()
-def test_settings(tmp_path: Path) -> Settings:
+def test_settings() -> Settings:
     return Settings(
-        database_path=str(tmp_path / "test.db"),
         auto_start_llama_server=False,
+        llama_model_preset="qwen3-0.6b",
         rate_limit_requests=5,
         rate_limit_window_seconds=60,
         max_user_message_chars=200,
     )
 
 
-def test_index_health_and_config(test_settings: Settings) -> None:
+def test_index_health_and_config_stateless(test_settings: Settings) -> None:
     fake_llm = FakeLLMClient(test_settings)
     app = create_app(settings=test_settings, llm_client=fake_llm)
 
@@ -81,113 +93,101 @@ def test_index_health_and_config(test_settings: Settings) -> None:
         page = client.get("/")
         assert page.status_code == 200
         assert "LocalAI Chat" in page.text
-        assert "localai_visitor" in page.cookies
+        # Stateless: no server-side visitor tracking cookie issued
+        assert "localai_visitor" not in page.cookies
 
         health = client.get("/api/health").json()
         assert health["status"] == "ok"
         assert health["llm_ready"] is True
-        assert health["model_preset"] == "qwen2.5-0.5b"
+        assert health["model_preset"] == "qwen3-0.6b"
+        assert health["supports_thinking"] is True
 
         cfg = client.get("/api/config").json()
         assert cfg["max_user_message_chars"] == 200
+        assert cfg["supports_thinking"] is True
         assert len(cfg["personas"]) == 4
 
 
-def test_conversation_crud_and_visitor_isolation(test_settings: Settings) -> None:
-    fake_llm = FakeLLMClient(test_settings)
-    app = create_app(settings=test_settings, llm_client=fake_llm)
-
-    with TestClient(app) as client_a, TestClient(app) as client_b:
-        created = client_a.post("/api/conversations", json={"persona": "coder"})
-        assert created.status_code == 201
-        conv_id = created.json()["id"]
-        assert created.json()["persona"] == "coder"
-
-        # Another visitor cannot see or read client_a's conversation
-        assert client_b.get("/api/conversations").json() == []
-        assert client_b.get(f"/api/conversations/{conv_id}").status_code == 404
-
-        # Rename conversation
-        updated = client_a.patch(
-            f"/api/conversations/{conv_id}",
-            json={"title": "Python Help", "persona": "tutor"},
-        )
-        assert updated.status_code == 200
-        assert updated.json()["title"] == "Python Help"
-        assert updated.json()["persona"] == "tutor"
-
-        # Delete conversation
-        deleted = client_a.delete(f"/api/conversations/{conv_id}")
-        assert deleted.status_code == 204
-        assert client_a.get(f"/api/conversations/{conv_id}").status_code == 404
-
-
-def test_chat_streaming_persistence_and_regenerate(test_settings: Settings) -> None:
-    fake_llm = FakeLLMClient(test_settings, chunks=["FastAPI", " is", " awesome!"])
+def test_stateless_chat_streaming_and_thinking_mode(test_settings: Settings) -> None:
+    fake_llm = FakeLLMClient(
+        test_settings,
+        events=[
+            ("thinking", "Let's check 1.10 - 1.00 = 0.10, split by 2 = 0.05."),
+            ("token", "The ball costs "),
+            ("token", "$0.05."),
+        ],
+    )
     app = create_app(settings=test_settings, llm_client=fake_llm)
 
     with TestClient(app) as client:
-        conv_id = client.post("/api/conversations", json={"persona": "assistant"}).json()["id"]
-
         resp = client.post(
-            f"/api/conversations/{conv_id}/chat",
-            json={"message": "Tell me about FastAPI"},
+            "/api/chat",
+            json={
+                "persona": "tutor",
+                "thinking": True,
+                "messages": [
+                    {"role": "user", "content": "Hi"},
+                    {"role": "assistant", "content": "Hello!"},
+                    {"role": "user", "content": "Bat and ball cost $1.10. How much is the ball?"},
+                ],
+            },
         )
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/event-stream")
         assert resp.headers.get("x-accel-buffering") == "no"
+        assert fake_llm.last_thinking is True
 
         events = _parse_sse(resp.text)
-        event_names = [name for name, _ in events]
-        assert "meta" in event_names
-        assert "token" in event_names
-        assert "done" in event_names
+        thinking_text = "".join(data["content"] for name, data in events if name == "thinking")
+        answer_text = "".join(data["content"] for name, data in events if name == "token")
+        done_payload = next(data for name, data in events if name == "done")
 
-        streamed = "".join(data["content"] for name, data in events if name == "token")
-        assert streamed == "FastAPI is awesome!"
-
-        # Title auto-generated from first user prompt and messages persisted
-        detail = client.get(f"/api/conversations/{conv_id}").json()
-        assert detail["title"] == "Tell me about FastAPI"
-        assert len(detail["messages"]) == 2
-        assert detail["messages"][0]["role"] == "user"
-        assert detail["messages"][1]["content"] == "FastAPI is awesome!"
-
-        # Regenerate replaces last assistant reply
-        fake_llm.chunks = ["Regenerated", " reply!"]
-        regen = client.post(f"/api/conversations/{conv_id}/regenerate")
-        assert regen.status_code == 200
-        regen_events = _parse_sse(regen.text)
-        regen_text = "".join(data["content"] for name, data in regen_events if name == "token")
-        assert regen_text == "Regenerated reply!"
-
-        detail_after = client.get(f"/api/conversations/{conv_id}").json()
-        assert len(detail_after["messages"]) == 2
-        assert detail_after["messages"][1]["content"] == "Regenerated reply!"
+        assert "0.05" in thinking_text
+        assert answer_text == "The ball costs $0.05."
+        assert done_payload["thinking"] is True
 
 
-def test_rate_limit_and_message_length_guard(test_settings: Settings) -> None:
+def test_validation_and_rate_limit(test_settings: Settings) -> None:
     test_settings.rate_limit_requests = 2
-    fake_llm = FakeLLMClient(test_settings, chunks=["ok"])
+    fake_llm = FakeLLMClient(test_settings, events=[("token", "ok")])
     app = create_app(settings=test_settings, llm_client=fake_llm)
 
     with TestClient(app) as client:
-        conv_id = client.post("/api/conversations", json={}).json()["id"]
-
         # Overly long message rejected with 422
         too_long = client.post(
-            f"/api/conversations/{conv_id}/chat",
-            json={"message": "x" * 250},
+            "/api/chat",
+            json={"messages": [{"role": "user", "content": "x" * 250}]},
         )
         assert too_long.status_code == 422
 
-        # Note: first request counted against rate limit; next 2 trigger 429 on 3rd total
-        r1 = client.post(f"/api/conversations/{conv_id}/chat", json={"message": "hi"})
-        assert r1.status_code == 200
+        # Last message must be from user
+        bad_tail = client.post(
+            "/api/chat",
+            json={"messages": [{"role": "assistant", "content": "hello"}]},
+        )
+        assert bad_tail.status_code == 422
 
-        r2 = client.post(f"/api/conversations/{conv_id}/chat", json={"message": "hi again"})
-        assert r2.status_code == 429
-        assert "Retry-After" in r2.headers
+        # 3rd request hits rate limit (first two counted above)
+        r3 = client.post(
+            "/api/chat",
+            json={"messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert r3.status_code == 429
+        assert "Retry-After" in r3.headers
+
+
+def test_think_tag_splitter_across_chunk_boundaries() -> None:
+    splitter = _ThinkTagSplitter()
+    chunks = ["<thi", "nk>step 1 ", "step 2</th", "ink>Final ", "answer!"]
+    collected: list[tuple[str, str]] = []
+    for c in chunks:
+        collected.extend(splitter.feed(c))
+    collected.extend(splitter.flush())
+
+    thinking = "".join(text for kind, text in collected if kind == "thinking")
+    tokens = "".join(text for kind, text in collected if kind == "token")
+    assert thinking == "step 1 step 2"
+    assert tokens == "Final answer!"
 
 
 def test_prompt_context_budget_trimming() -> None:
@@ -203,7 +203,7 @@ def test_prompt_context_budget_trimming() -> None:
         max_output_tokens=512,
     )
     assert built[0]["role"] == "system"
-    # Latest message is always preserved, and total prompt fits well inside budget
+    assert "Current date:" in built[0]["content"]
     assert built[-1]["content"].startswith("Message 14:")
     assert len(built) < 11
     total_chars = sum(len(m["content"]) for m in built)
