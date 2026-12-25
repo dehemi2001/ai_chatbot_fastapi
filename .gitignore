@@ -1,6 +1,3 @@
-# Legacy reference project (temporary)
-ai_chatbot_django/
-
 # Python
 __pycache__/
 *.py[cod]
