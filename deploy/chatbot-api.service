@@ -1,0 +1,23 @@
+[Unit]
+Description=FastAPI Self-Hosted AI Chatbot
+After=network.target llama-server.service
+Wants=llama-server.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=www-data
+WorkingDirectory=/home/ubuntu/ai_chatbot_fastapi
+Environment="PATH=/home/ubuntu/ai_chatbot_fastapi/venv/bin"
+Environment="AUTO_START_LLAMA_SERVER=false"
+ExecStart=/home/ubuntu/ai_chatbot_fastapi/venv/bin/fastapi run app/main.py \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --workers 1 \
+    --proxy-headers
+
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

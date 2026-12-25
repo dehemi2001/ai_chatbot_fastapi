@@ -1,0 +1,28 @@
+[Unit]
+Description=Local llama.cpp Inference Server (1 GB RAM / 1 OCPU Tuned)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=www-data
+WorkingDirectory=/home/ubuntu/ai_chatbot_fastapi/bin/llama
+ExecStart=/home/ubuntu/ai_chatbot_fastapi/bin/llama/llama-server \
+    --model /home/ubuntu/ai_chatbot_fastapi/models/qwen2.5-0.5b-instruct-q4_k_m.gguf \
+    --host 127.0.0.1 \
+    --port 8081 \
+    --ctx-size 2048 \
+    --threads 2 \
+    --parallel 1 \
+    --cache-type-k q8_0 \
+    --cache-type-v q8_0 \
+    --no-webui
+
+Restart=always
+RestartSec=5
+# Protect SSH and systemd from OOM if traffic spikes
+OOMScoreAdjust=150
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
