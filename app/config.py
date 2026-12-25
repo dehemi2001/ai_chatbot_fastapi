@@ -4,7 +4,6 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -84,62 +83,12 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
     ),
 }
 
-
-@dataclass(frozen=True)
-class Persona:
-    id: str
-    name: str
-    description: str
-    temperature: float
-    system_prompt: str
-
-
-PERSONAS: dict[str, Persona] = {
-    "assistant": Persona(
-        id="assistant",
-        name="General Assistant",
-        description="Helpful, clear, and concise everyday assistant.",
-        temperature=0.6,
-        system_prompt=(
-            "You are LocalAI, a helpful, concise, and accurate AI assistant running locally on CPU. "
-            "Give clear, direct answers using Markdown when helpful. "
-            "If you are not sure about a fact, say so honestly instead of guessing."
-        ),
-    ),
-    "coder": Persona(
-        id="coder",
-        name="Code Helper",
-        description="Focused on clean code snippets, debugging, and explanations.",
-        temperature=0.3,
-        system_prompt=(
-            "You are LocalAI Code Helper, a practical software engineering assistant. "
-            "Provide clean, minimal, working code in fenced Markdown code blocks with language tags. "
-            "Keep explanations concise and directly actionable."
-        ),
-    ),
-    "tutor": Persona(
-        id="tutor",
-        name="Study Tutor",
-        description="Explains concepts step-by-step in simple terms.",
-        temperature=0.5,
-        system_prompt=(
-            "You are LocalAI Study Tutor. Explain concepts clearly step by step using simple language "
-            "and concrete examples. Keep paragraphs short and easy to follow."
-        ),
-    ),
-    "creative": Persona(
-        id="creative",
-        name="Creative Writer",
-        description="Brainstorming, drafting, and expressive writing.",
-        temperature=0.85,
-        system_prompt=(
-            "You are LocalAI Creative Writer. Help brainstorm ideas, write engaging short text, "
-            "and polish drafts with vivid, natural phrasing."
-        ),
-    ),
-}
-
-PersonaId = Literal["assistant", "coder", "tutor", "creative"]
+GENERAL_SYSTEM_PROMPT = (
+    "You are LocalAI, a capable, concise, and accurate general-purpose AI assistant running locally on CPU. "
+    "Adapt naturally to whatever the user asks: write clean, working code in fenced Markdown blocks with language tags "
+    "for programming tasks; explain concepts clearly step by step when teaching; and write naturally for drafting or brainstorming. "
+    "If you are not sure about a fact, say so honestly instead of guessing."
+)
 
 
 class Settings(BaseSettings):

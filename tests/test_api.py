@@ -7,7 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.llm import LLMClient, LLMError, LLMHealth, StreamEventKind, _ThinkTagSplitter, build_prompt_messages
+from app.llm import (
+    LLMClient,
+    LLMError,
+    LLMHealth,
+    StreamEventKind,
+    _ThinkTagSplitter,
+    build_prompt_messages,
+    select_auto_temperature,
+)
 from app.main import create_app
 from app.tools import SearchSource, WebSearcher, evaluate_math_in_text
 
@@ -33,6 +41,7 @@ class FakeLLMClient(LLMClient):
         self.fail = fail
         self.last_messages: list[dict[str, str]] = []
         self.last_thinking: bool = False
+        self.last_temperature: float | None = None
 
     async def close(self) -> None:
         return None
@@ -52,6 +61,7 @@ class FakeLLMClient(LLMClient):
     ) -> AsyncIterator[tuple[StreamEventKind, str]]:
         self.last_messages = messages
         self.last_thinking = thinking
+        self.last_temperature = temperature
         if self.fail:
             raise LLMError("Mock LLM offline")
         for kind, chunk in self.events:
@@ -130,7 +140,7 @@ def test_index_health_and_config_stateless(test_settings: Settings) -> None:
         assert cfg["max_user_message_chars"] == 200
         assert cfg["supports_thinking"] is True
         assert cfg["web_search_enabled"] is True
-        assert len(cfg["personas"]) == 4
+        assert "personas" not in cfg
 
 
 def test_stateless_chat_streaming_thinking_and_web_search(test_settings: Settings) -> None:
@@ -148,7 +158,6 @@ def test_stateless_chat_streaming_thinking_and_web_search(test_settings: Setting
         resp = client.post(
             "/api/chat",
             json={
-                "persona": "assistant",
                 "thinking": True,
                 "web_search": True,
                 "messages": [
@@ -159,6 +168,7 @@ def test_stateless_chat_streaming_thinking_and_web_search(test_settings: Setting
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/event-stream")
         assert fake_llm.last_thinking is True
+        assert fake_llm.last_temperature == 0.35
         assert fake_search.last_query == "What is FastAPI? Also what is 12 * 12?"
 
         # System prompt received BOTH live web results and verified exact calculation
@@ -230,13 +240,19 @@ def test_think_tag_splitter_across_chunk_boundaries() -> None:
     assert tokens == "Final answer!"
 
 
+def test_auto_temperature_tuning() -> None:
+    assert select_auto_temperature("Write a Python binary search function") == 0.35
+    assert select_auto_temperature("What is 10 + 20?", math_verified=True) == 0.35
+    assert select_auto_temperature("Write a short creative story about Mars") == 0.8
+    assert select_auto_temperature("Hello, how are you today?") == 0.6
+
+
 def test_prompt_context_budget_trimming() -> None:
     history = [
         {"role": "user", "content": f"Message {i}: " + ("word " * 120)}
         for i in range(15)
     ]
     built = build_prompt_messages(
-        "assistant",
         history,
         max_history_messages=10,
         ctx_size=2048,

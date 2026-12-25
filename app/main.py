@@ -14,14 +14,19 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app.config import PERSONAS, Settings, get_settings
-from app.llm import LLMClient, LLMError, LlamaServerManager, build_prompt_messages
+from app.config import Settings, get_settings
+from app.llm import (
+    LLMClient,
+    LLMError,
+    LlamaServerManager,
+    build_prompt_messages,
+    select_auto_temperature,
+)
 from app.rate_limit import GenerationQueue, QueueFullError, SlidingWindowRateLimiter
 from app.schemas import (
     AppConfigResponse,
     ChatRequest,
     HealthResponse,
-    PersonaInfo,
 )
 from app.tools import SearchSource, WebSearcher, evaluate_math_in_text, format_grounding_context
 
@@ -154,15 +159,6 @@ def create_app(
             max_output_tokens=cfg.max_output_tokens,
             rate_limit_requests=cfg.rate_limit_requests,
             rate_limit_window_seconds=cfg.rate_limit_window_seconds,
-            personas=[
-                PersonaInfo(
-                    id=p.id,
-                    name=p.name,
-                    description=p.description,
-                    temperature=p.temperature,
-                )
-                for p in PERSONAS.values()
-            ],
         )
 
     def _enforce_limits(request: Request) -> None:
@@ -214,8 +210,6 @@ def create_app(
 
         use_thinking = bool(payload.thinking and cfg.active_preset.supports_thinking)
         use_web_search = bool(payload.web_search and cfg.enable_web_search)
-        persona = PERSONAS.get(payload.persona, PERSONAS["assistant"])
-        effective_temp = payload.temperature if payload.temperature is not None else persona.temperature
         token_cap = cfg.max_thinking_output_tokens if use_thinking else cfg.max_output_tokens
         effective_max_tokens = min(
             payload.max_tokens if payload.max_tokens is not None else token_cap,
@@ -224,6 +218,15 @@ def create_app(
 
         # Safe exact math evaluation (0 MB RAM, <1 ms)
         math_result = evaluate_math_in_text(latest_user_msg)
+        effective_temp = (
+            payload.temperature
+            if payload.temperature is not None
+            else select_auto_temperature(
+                latest_user_msg,
+                default_temperature=cfg.default_temperature,
+                math_verified=math_result is not None,
+            )
+        )
 
         async def event_generator() -> AsyncIterator[str]:
             llm: LLMClient = request.app.state.llm_client
@@ -253,7 +256,6 @@ def create_app(
 
             grounding_context = format_grounding_context(sources, math_result)
             prompt_messages = build_prompt_messages(
-                payload.persona,
                 cleaned_history,
                 max_history_messages=cfg.max_history_messages,
                 ctx_size=cfg.llama_ctx_size,

@@ -4,8 +4,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.config import PersonaId
-
 
 class ChatMessageIn(BaseModel):
     role: Literal["user", "assistant"]
@@ -14,18 +12,10 @@ class ChatMessageIn(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessageIn] = Field(..., min_length=1, max_length=40)
-    persona: PersonaId = "assistant"
     thinking: bool = False
     web_search: bool = False
     temperature: float | None = Field(default=None, ge=0.0, le=1.5)
     max_tokens: int | None = Field(default=None, ge=32, le=1280)
-
-
-class PersonaInfo(BaseModel):
-    id: str
-    name: str
-    description: str
-    temperature: float
 
 
 class HealthResponse(BaseModel):
@@ -53,4 +43,3 @@ class AppConfigResponse(BaseModel):
     max_output_tokens: int
     rate_limit_requests: int
     rate_limit_window_seconds: int
-    personas: list[PersonaInfo]

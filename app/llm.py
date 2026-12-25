@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -12,11 +13,36 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.config import PERSONAS, Settings
+from app.config import GENERAL_SYSTEM_PROMPT, Settings
 
 logger = logging.getLogger("localai.llm")
 
 StreamEventKind = Literal["thinking", "token"]
+
+_CODE_INTENT_RE = re.compile(
+    r"```|\b(?:python|javascript|typescript|java|c\+\+|rust|golang|sql|html|css|bash|powershell|"
+    r"fastapi|django|react|docker|nginx|linux|git|regex|json|yaml|api|function|class|script|"
+    r"algorithm|debug|traceback|exception|compile|syntax|refactor|binary search|sort)\b",
+    re.IGNORECASE,
+)
+_CREATIVE_INTENT_RE = re.compile(
+    r"\b(?:story|poem|haiku|creative|brainstorm|slogan|tagline|joke|riddle|fiction|novel|lyrics|dialogue|essay)\b",
+    re.IGNORECASE,
+)
+
+
+def select_auto_temperature(
+    user_text: str,
+    *,
+    default_temperature: float = 0.6,
+    math_verified: bool = False,
+) -> float:
+    """Automatically tune temperature for small local models based on prompt intent."""
+    if math_verified or _CODE_INTENT_RE.search(user_text):
+        return 0.35
+    if _CREATIVE_INTENT_RE.search(user_text):
+        return 0.8
+    return default_temperature
 
 
 class LLMError(Exception):
@@ -31,7 +57,6 @@ class LLMHealth:
 
 
 def build_prompt_messages(
-    persona_id: str,
     history: list[dict[str, Any]],
     *,
     max_history_messages: int,
@@ -40,9 +65,8 @@ def build_prompt_messages(
     extra_context: str = "",
 ) -> list[dict[str, str]]:
     """Construct a context-safe chat message list for a small local LLM."""
-    persona = PERSONAS.get(persona_id, PERSONAS["assistant"])
     today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    system_content = f"{persona.system_prompt} Current date: {today_utc}."
+    system_content = f"{GENERAL_SYSTEM_PROMPT} Current date: {today_utc}."
     if extra_context.strip():
         system_content = f"{system_content}\n\n{extra_context.strip()}"
     system_msg = {

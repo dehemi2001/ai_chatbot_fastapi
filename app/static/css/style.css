@@ -215,30 +215,6 @@ body {
     margin-bottom: 6px;
 }
 
-.persona-select {
-    width: 100%;
-    padding: 8px 10px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    font-family: inherit;
-    font-size: 0.85rem;
-    cursor: pointer;
-    outline: none;
-}
-
-.persona-select:focus {
-    border-color: var(--accent);
-}
-
-.persona-desc {
-    font-size: 0.75rem;
-    color: var(--text-secondary);
-    margin-top: 6px;
-    line-height: 1.4;
-}
-
 .conversations-section {
     flex: 1;
     display: flex;
@@ -423,16 +399,6 @@ body {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.persona-badge {
-    font-size: 0.72rem;
-    font-weight: 600;
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    white-space: nowrap;
 }
 
 .topbar-link,
@@ -1136,9 +1102,5 @@ body {
 
     .starter-grid {
         grid-template-columns: 1fr;
-    }
-
-    .persona-badge {
-        display: none;
     }
 }

@@ -9,10 +9,8 @@
 
     const state = {
         config: null,
-        personasMap: {},
         conversations: [],
         activeConvId: null,
-        activePersona: "assistant",
         thinkingEnabled: false,
         supportsThinking: false,
         webSearchEnabled: false,
@@ -31,9 +29,6 @@
         newChatBtn: document.getElementById("newChatBtn"),
         clearAllBtn: document.getElementById("clearAllBtn"),
         exportChatBtn: document.getElementById("exportChatBtn"),
-        personaSelect: document.getElementById("personaSelect"),
-        personaDesc: document.getElementById("personaDesc"),
-        activePersonaBadge: document.getElementById("activePersonaBadge"),
         conversationList: document.getElementById("conversationList"),
         chatTitle: document.getElementById("chatTitle"),
         statusCard: document.getElementById("statusCard"),
@@ -278,16 +273,6 @@
             el.messageInput.maxLength = state.maxChars;
             updateCharCounter();
             syncToolTogglesUI();
-
-            el.personaSelect.innerHTML = "";
-            cfg.personas.forEach((p) => {
-                state.personasMap[p.id] = p;
-                const opt = document.createElement("option");
-                opt.value = p.id;
-                opt.textContent = p.name;
-                el.personaSelect.appendChild(opt);
-            });
-            syncPersonaUI(state.activePersona);
         } catch (err) {
             console.error("Failed to load config:", err);
         }
@@ -321,16 +306,6 @@
         } catch (_) {
             el.statusCard.className = "status-card status-offline";
             el.statusText.textContent = "Backend unreachable";
-        }
-    }
-
-    function syncPersonaUI(personaId) {
-        state.activePersona = personaId;
-        el.personaSelect.value = personaId;
-        const p = state.personasMap[personaId];
-        if (p) {
-            el.personaDesc.textContent = p.description;
-            el.activePersonaBadge.textContent = p.name;
         }
     }
 
@@ -401,7 +376,6 @@
         if (!conv) return;
         state.activeConvId = conv.id;
         el.chatTitle.textContent = conv.title;
-        syncPersonaUI(conv.persona || "assistant");
         renderConversationList();
         renderMessages(conv.messages);
         el.exportChatBtn.classList.toggle("hidden", conv.messages.length === 0);
@@ -633,7 +607,6 @@
         state.isStreaming = streaming;
         el.stopBtn.classList.toggle("hidden", !streaming);
         el.sendBtn.classList.toggle("hidden", streaming);
-        el.personaSelect.disabled = streaming;
         el.thinkToggleBtn.disabled = streaming;
         el.webSearchToggleBtn.disabled = streaming;
         updateSendDisabled();
@@ -666,7 +639,6 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     messages: payloadMessages,
-                    persona: conv.persona || state.activePersona,
                     thinking: state.thinkingEnabled && state.supportsThinking,
                     web_search: state.webSearchEnabled && state.supportsWebSearch,
                 }),
@@ -828,7 +800,6 @@
             conv = {
                 id: generateId(),
                 title: makeTitleFromMessage(text),
-                persona: state.activePersona,
                 createdAt: Date.now(),
                 updatedAt: Date.now(),
                 messages: [],
@@ -922,17 +893,6 @@
         localStorage.setItem(THINK_KEY, String(state.thinkingEnabled));
         syncToolTogglesUI();
         showToast(state.thinkingEnabled ? "Deep Think enabled (step-by-step reasoning)" : "Fast Mode enabled");
-    });
-
-    el.personaSelect.addEventListener("change", () => {
-        const nextPersona = el.personaSelect.value;
-        syncPersonaUI(nextPersona);
-        const conv = getActiveConversation();
-        if (conv) {
-            conv.persona = nextPersona;
-            saveStoredConversations();
-        }
-        showToast(`Switched mode to ${state.personasMap[nextPersona]?.name || nextPersona}`);
     });
 
     el.messageInput.addEventListener("input", () => {

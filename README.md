@@ -38,7 +38,7 @@ Running an LLM smoothly inside **1 GB RAM and 1 OCPU** requires minimizing every
 - **Built-In Exact Math Verification**: Arithmetic and scientific calculations are computed safely in Python AST (<1 ms, 0 MB RAM) and injected as verified context so the small local LLM never misses arithmetic.
 - **Fast Mode + Deep Think Mode**: Toggle Qwen 3's chain-of-thought reasoning right from the composer bar — reasoning streams into a collapsible *Thought Process* panel above the final answer.
 - **ChatGPT-Style Web UI**: Served directly by FastAPI (zero Node.js build step), with dark/light themes, browser `localStorage` history, Markdown rendering, syntax-highlighted code blocks with 1-click Copy, **Export `.md`**, **Stop Generation**, **Regenerate**, and live `tok/s` telemetry.
-- **Assistant Modes (Personas)**: Switch between *General Assistant*, *Code Helper*, *Study Tutor*, and *Creative Writer*.
+- **Smart General Assistant**: One unified assistant that automatically tunes sampling temperature (`0.35` for code/math, `0.8` for creative writing, `0.6` for everyday chat) with zero mode-switching clutter.
 - **OpenAPI / Swagger UI**: Interactive API docs automatically available at `/docs`.
 
 ---
