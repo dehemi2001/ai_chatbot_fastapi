@@ -1,51 +1,23 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.config import PersonaId
 
 
-class ConversationCreate(BaseModel):
-    title: str | None = Field(default=None, max_length=120)
-    persona: PersonaId = "assistant"
-
-
-class ConversationUpdate(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=120)
-    persona: PersonaId | None = None
-
-
-class MessageOut(BaseModel):
-    id: int
-    role: str
-    content: str
-    tokens_per_sec: float | None = None
-    duration_sec: float | None = None
-    created_at: str
-
-
-class ConversationSummary(BaseModel):
-    id: str
-    title: str
-    persona: str
-    created_at: str
-    updated_at: str
-    message_count: int = 0
-
-
-class ConversationDetail(BaseModel):
-    id: str
-    title: str
-    persona: str
-    created_at: str
-    updated_at: str
-    messages: list[MessageOut]
+class ChatMessageIn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=6000)
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=4000)
+    messages: list[ChatMessageIn] = Field(..., min_length=1, max_length=40)
+    persona: PersonaId = "assistant"
+    thinking: bool = False
     temperature: float | None = Field(default=None, ge=0.0, le=1.5)
-    max_tokens: int | None = Field(default=None, ge=32, le=1024)
+    max_tokens: int | None = Field(default=None, ge=32, le=1280)
 
 
 class PersonaInfo(BaseModel):
@@ -62,6 +34,7 @@ class HealthResponse(BaseModel):
     llm_detail: str
     model_name: str
     model_preset: str
+    supports_thinking: bool
     active_generations: int
     queued_generations: int
 
@@ -72,7 +45,9 @@ class AppConfigResponse(BaseModel):
     model_preset: str
     model_size_mb: int
     est_ram_mb: int
+    supports_thinking: bool
     max_user_message_chars: int
+    max_history_messages: int
     max_output_tokens: int
     rate_limit_requests: int
     rate_limit_window_seconds: int
