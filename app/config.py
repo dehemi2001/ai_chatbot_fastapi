@@ -22,6 +22,26 @@ class ModelPreset:
 
 
 MODEL_PRESETS: dict[str, ModelPreset] = {
+    "qwen3-0.6b-q5": ModelPreset(
+        id="qwen3-0.6b-q5",
+        display_name="Qwen 3 0.6B (Q5_K_M)",
+        hf_repo="unsloth/Qwen3-0.6B-GGUF",
+        hf_filename="Qwen3-0.6B-Q5_K_M.gguf",
+        file_size_mb=444,
+        est_ram_mb=600,
+        supports_thinking=True,
+        description="Recommended for 1 GB RAM — higher precision than Q4_K_M, Fast & Deep Think modes.",
+    ),
+    "qwen3-0.6b-q6": ModelPreset(
+        id="qwen3-0.6b-q6",
+        display_name="Qwen 3 0.6B (Q6_K)",
+        hf_repo="unsloth/Qwen3-0.6B-GGUF",
+        hf_filename="Qwen3-0.6B-Q6_K.gguf",
+        file_size_mb=495,
+        est_ram_mb=660,
+        supports_thinking=True,
+        description="Near-lossless quantization precision for maximum quality inside 1 GB RAM.",
+    ),
     "qwen3-0.6b": ModelPreset(
         id="qwen3-0.6b",
         display_name="Qwen 3 0.6B (Q4_K_M)",
@@ -30,7 +50,7 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         file_size_mb=397,
         est_ram_mb=550,
         supports_thinking=True,
-        description="Smartest sub-1B model for 1 GB RAM — dual Fast & Deep Think reasoning modes.",
+        description="Lighter & faster Q4_K_M quantization with Fast & Deep Think modes.",
     ),
     "qwen2.5-0.5b": ModelPreset(
         id="qwen2.5-0.5b",
@@ -136,8 +156,13 @@ class Settings(BaseSettings):
     llama_server_url: str = "http://127.0.0.1:8081"
     auto_start_llama_server: bool = True
     llama_server_bin: str = "bin/llama/llama-server"
-    llama_model_preset: str = "qwen3-0.6b"
+    llama_model_preset: str = "qwen3-0.6b-q5"
     llama_model_path: str = ""
+
+    # Web Search grounding (100% free, zero API keys)
+    enable_web_search: bool = True
+    web_search_max_results: int = 4
+    web_search_timeout_seconds: float = 6.0
 
     # Hardware tuning for Oracle Cloud Free Tier (1 GB RAM, 1 OCPU)
     llama_ctx_size: int = 2048
@@ -167,7 +192,7 @@ class Settings(BaseSettings):
 
     @property
     def active_preset(self) -> ModelPreset:
-        return MODEL_PRESETS.get(self.llama_model_preset, MODEL_PRESETS["qwen3-0.6b"])
+        return MODEL_PRESETS.get(self.llama_model_preset, MODEL_PRESETS["qwen3-0.6b-q5"])
 
     @property
     def resolved_model_path(self) -> Path:

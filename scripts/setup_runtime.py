@@ -26,10 +26,20 @@ BIN_DIR = BASE_DIR / "bin" / "llama"
 MODELS_DIR = BASE_DIR / "models"
 
 MODELS: dict[str, dict[str, str]] = {
+    "qwen3-0.6b-q5": {
+        "repo": "unsloth/Qwen3-0.6B-GGUF",
+        "filename": "Qwen3-0.6B-Q5_K_M.gguf",
+        "label": "Qwen 3 0.6B Q5_K_M (~444 MB, recommended higher-precision default for 1 GB RAM)",
+    },
+    "qwen3-0.6b-q6": {
+        "repo": "unsloth/Qwen3-0.6B-GGUF",
+        "filename": "Qwen3-0.6B-Q6_K.gguf",
+        "label": "Qwen 3 0.6B Q6_K (~495 MB, maximum near-lossless precision inside 1 GB RAM)",
+    },
     "qwen3-0.6b": {
         "repo": "unsloth/Qwen3-0.6B-GGUF",
         "filename": "Qwen3-0.6B-Q4_K_M.gguf",
-        "label": "Qwen 3 0.6B Q4_K_M (~397 MB, smartest sub-1B model with Fast & Deep Think modes)",
+        "label": "Qwen 3 0.6B Q4_K_M (~397 MB, lighter & faster Fast/Deep Think model)",
     },
     "qwen2.5-0.5b": {
         "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
@@ -276,8 +286,8 @@ def main() -> int:
     parser.add_argument(
         "--model",
         choices=list(MODELS.keys()),
-        default="qwen3-0.6b",
-        help="Model preset to download (default: qwen3-0.6b).",
+        default="qwen3-0.6b-q5",
+        help="Model preset to download (default: qwen3-0.6b-q5).",
     )
     parser.add_argument("--skip-binary", action="store_true", help="Skip downloading llama-server.")
     parser.add_argument("--skip-model", action="store_true", help="Skip downloading the GGUF model.")
