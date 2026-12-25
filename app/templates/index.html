@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ app_name }} — Self-Hosted Local AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github-dark.min.css" id="hljs-theme">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+
+<body>
+    <div class="app-shell">
+        <!-- Mobile Sidebar Backdrop -->
+        <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+        <!-- Sidebar -->
+        <aside id="sidebar" class="sidebar" aria-label="Chat history">
+            <div class="sidebar-header">
+                <div class="brand">
+                    <div class="brand-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z"/>
+                            <path d="M16 14h1a4 4 0 0 1 4 4v2H3v-2a4 4 0 0 1 4-4h1"/>
+                            <circle cx="12" cy="14" r="2"/>
+                        </svg>
+                    </div>
+                    <div class="brand-text">
+                        <span class="brand-title">{{ app_name }}</span>
+                        <span class="brand-sub">100% Self-Hosted</span>
+                    </div>
+                </div>
+                <button id="closeSidebarBtn" class="icon-btn mobile-only" title="Close sidebar" aria-label="Close sidebar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="sidebar-actions">
+                <button id="newChatBtn" class="new-chat-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    <span>New Chat</span>
+                </button>
+            </div>
+
+            <div class="sidebar-section">
+                <label class="sidebar-label" for="personaSelect">Assistant Mode</label>
+                <select id="personaSelect" class="persona-select" aria-label="Assistant mode">
+                    <option value="assistant">General Assistant</option>
+                    <option value="coder">Code Helper</option>
+                    <option value="tutor">Study Tutor</option>
+                    <option value="creative">Creative Writer</option>
+                </select>
+                <p id="personaDesc" class="persona-desc">Helpful, clear, and concise everyday assistant.</p>
+            </div>
+
+            <div class="sidebar-section conversations-section">
+                <div class="sidebar-label">Recent Chats</div>
+                <ul id="conversationList" class="conversation-list" role="list"></ul>
+            </div>
+
+            <div class="sidebar-footer">
+                <div id="statusCard" class="status-card status-checking">
+                    <div class="status-row">
+                        <span class="status-dot" id="statusDot"></span>
+                        <span class="status-text" id="statusText">Checking local engine...</span>
+                    </div>
+                    <div class="status-model" id="statusModel">{{ model_name }}</div>
+                </div>
+                <div class="copyright">&copy; {{ current_year }} Dehemi Patabendige</div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <main class="main-area">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button id="openSidebarBtn" class="icon-btn" title="Toggle sidebar" aria-label="Toggle sidebar">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="3" y1="6" x2="21" y2="6"/>
+                            <line x1="3" y1="12" x2="21" y2="12"/>
+                            <line x1="3" y1="18" x2="21" y2="18"/>
+                        </svg>
+                    </button>
+                    <h1 id="chatTitle" class="chat-title">New Chat</h1>
+                    <span id="activePersonaBadge" class="persona-badge">General Assistant</span>
+                </div>
+                <div class="topbar-right">
+                    <a href="/docs" target="_blank" rel="noopener" class="topbar-link" title="FastAPI OpenAPI Documentation">
+                        API Docs
+                    </a>
+                    <button id="themeToggleBtn" class="icon-btn" title="Toggle light/dark theme" aria-label="Toggle theme">
+                        <svg id="sunIcon" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+                            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                            <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+                            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                        </svg>
+                        <svg id="moonIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                        </svg>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Setup / Offline Warning Banner -->
+            <div id="setupBanner" class="setup-banner hidden" role="status">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+                <span id="setupBannerText"></span>
+            </div>
+
+            <!-- Messages Scroll Region -->
+            <section id="messagesViewport" class="messages-viewport" aria-live="polite">
+                <div id="welcomeState" class="welcome-state">
+                    <div class="welcome-badge">
+                        <span class="pulse-mini"></span>
+                        <span>Self-Hosted Local LLM · Zero External APIs</span>
+                    </div>
+                    <h2 class="welcome-heading">What can I help you build or learn today?</h2>
+                    <p class="welcome-sub">
+                        Powered by FastAPI &amp; <code>llama.cpp</code> running locally on CPU with live token streaming.
+                    </p>
+                    <div class="starter-grid">
+                        <button class="starter-card" data-prompt="Explain the difference between async and sync endpoints in FastAPI with a short Python example.">
+                            <div class="starter-title">FastAPI Async vs Sync</div>
+                            <div class="starter-desc">Clear comparison with a quick code snippet</div>
+                        </button>
+                        <button class="starter-card" data-prompt="Write a clean Python function for binary search and explain its time complexity.">
+                            <div class="starter-title">Python Binary Search</div>
+                            <div class="starter-desc">Clean implementation + Big-O breakdown</div>
+                        </button>
+                        <button class="starter-card" data-prompt="Give me 5 practical Linux command-line tips for managing a lightweight Ubuntu VPS.">
+                            <div class="starter-title">Ubuntu VPS Tips</div>
+                            <div class="starter-desc">Useful CLI tricks for low-RAM servers</div>
+                        </button>
+                        <button class="starter-card" data-prompt="How does quantization like Q4_K_M let an LLM run inside 1 GB of RAM? Explain simply.">
+                            <div class="starter-title">How LLM Quantization Works</div>
+                            <div class="starter-desc">Simple intuition behind 4-bit GGUF models</div>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="messagesList" class="messages-list hidden"></div>
+            </section>
+
+            <!-- Composer -->
+            <footer class="composer-wrap">
+                <form id="chatForm" class="composer-box">
+                    <textarea
+                        id="messageInput"
+                        class="composer-input"
+                        rows="1"
+                        placeholder="Message LocalAI... (Enter to send, Shift+Enter for new line)"
+                        maxlength="1500"
+                        autocomplete="off"
+                    ></textarea>
+                    <div class="composer-bar">
+                        <span id="charCounter" class="char-counter">0 / 1500</span>
+                        <div class="composer-controls">
+                            <button type="button" id="stopBtn" class="stop-btn hidden" title="Stop generating">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                                    <rect x="6" y="6" width="12" height="12" rx="2"/>
+                                </svg>
+                                <span>Stop</span>
+                            </button>
+                            <button type="submit" id="sendBtn" class="send-btn" title="Send message" disabled>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="22" y1="2" x2="11" y2="13"/>
+                                    <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </form>
+                <p class="composer-hint">
+                    100% self-hosted on local CPU &mdash; no third-party API keys or cloud data sharing. Small models can make mistakes.
+                </p>
+            </footer>
+        </main>
+    </div>
+
+    <div id="toast" class="toast hidden" role="alert"></div>
+
+    <!-- Lightweight Markdown, Sanitizer & Syntax Highlighting (graceful fallback if offline) -->
+    <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/common.min.js" defer></script>
+    <script src="/static/js/app.js" defer></script>
+</body>
+
+</html>
